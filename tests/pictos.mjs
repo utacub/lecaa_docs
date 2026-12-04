@@ -107,7 +107,7 @@ for (const word of ['gat', 'blau']) {
 }
 ok(JSON.stringify((await pictos()).map(x => x.split(':')[0])) === '["gat","blau"]' && await page.evaluate(() => window.lecaa.editor.getText()) === 'gat blau ', 'teclat que compon les paraules: ' + JSON.stringify(await pictos()));
 
-// 5. tapping the pictogram offers others; the choice is kept for that word
+// 5. tapping the pictogram offers others; the choice is kept for that word, in that place
 await page.keyboard.type('casa ', { delay: 30 });
 const box = await page.evaluate(() => { const r = [...document.querySelectorAll('.ProseMirror .pw')].pop().getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top - 15 }; });
 await page.mouse.click(box.x, box.y);
@@ -118,11 +118,62 @@ await page.screenshot({ path: 'test-results/pictos-selector.png' });
 await page.click('.picto-chooser .picto-option:nth-child(2)');
 await wait(150);
 ok((await pictos()).some(x => x === 'casa:6964'), 'la tria es manté: ' + JSON.stringify(await pictos()));
-ok(await page.evaluate(() => JSON.parse(localStorage.getItem('lecaa-docs:pictos:ca')).casa === 6964), 'la tria es desa en aquest dispositiu');
+ok(await page.evaluate(() => !JSON.parse(localStorage.getItem('lecaa-docs:pictos:ca') || '{}').casa && JSON.stringify(window.lecaa.editor.getJSON()).includes('"id":6964')), 'la tria es desa al document, per a aquell lloc');
 await page.click('.ProseMirror .pw[data-word="casa"]', { position: { x: 10, y: -15 } }).catch(() => {});
 await wait(200);
 await page.click('.picto-chooser .row button:last-child');
 await wait(150);
+
+// 5b. "Sense pictograma" is for that place only, and the pictogram can be chosen again (Marc, 4/12/2026)
+await clear();
+await page.keyboard.type('gat i gat ', { delay: 30 });
+await wait(150);
+const tapPicto = async (sel, n = 0) => {
+  const r = await page.evaluate(([sel, n]) => { const r = document.querySelectorAll(sel)[n].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top - 15 }; }, [sel, n]);
+  await page.mouse.click(r.x, r.y);
+  await wait(250);
+};
+await tapPicto('.ProseMirror .pw[data-word="gat"]', 0);
+ok(await page.evaluate(() => !document.querySelector('.picto-always input').checked), 'per defecte la tria és només per a aquell lloc');
+await page.click('.picto-chooser .row button:first-child'); // Sense pictograma
+await wait(150);
+ok(JSON.stringify((await pictos()).map(x => x.split(':')[0])) === '["gat"]', '«Sense pictograma» treu només el d’aquell lloc: ' + JSON.stringify(await pictos()));
+ok(await page.evaluate(() => !JSON.parse(localStorage.getItem('lecaa-docs:pictos:ca') || '{}').gat), 'no es desa com a tria per a cada vegada');
+ok(await page.evaluate(() => JSON.stringify(window.lecaa.editor.getJSON()).includes('"pictoChoice"')), 'la tria va dins del document');
+// the caret on the word: an empty frame above it, that opens the chooser again
+await page.evaluate(() => window.lecaa.editor.commands.setTextSelection(2));
+await wait(150);
+ok(await page.evaluate(() => { const el = document.querySelector('.ProseMirror .pw-none.pw-here'); return !!el && getComputedStyle(el, '::before').borderStyle === 'dashed'; }), 'amb el cursor a la paraula hi surt un requadre buit');
+await page.screenshot({ path: 'test-results/pictos-recupera.png' });
+await tapPicto('.ProseMirror .pw-none.pw-here');
+ok(await page.locator('.picto-chooser').count() === 1, 'el requadre buit obre el selector');
+await page.click('.picto-chooser .picto-usual');
+await wait(150);
+ok((await pictos()).filter(x => x.startsWith('gat:')).length === 2 && !(await page.evaluate(() => JSON.stringify(window.lecaa.editor.getJSON()).includes('"pictoChoice"'))), '«Torna al de sempre» el recupera');
+// "every time": a choice for the word, on this device, that can be forgotten in the settings
+await tapPicto('.ProseMirror .pw[data-word="gat"]', 1);
+await page.check('.picto-always input');
+await page.click('.picto-chooser .row button:first-child');
+await wait(150);
+ok((await pictos()).length === 0 && await page.evaluate(() => JSON.parse(localStorage.getItem('lecaa-docs:pictos:ca')).gat === 0), 'amb «cada vegada» s’aplica a totes');
+await page.evaluate(() => window.lecaa.editor.commands.setTextSelection(2));
+await wait(150);
+ok(await page.locator('.ProseMirror .pw-none.pw-here').count() === 1, 'també es pot recuperar quan és per a cada vegada');
+await page.click('[aria-label="Configuració"]');
+await page.waitForSelector('.drawer');
+const forget = page.locator('.picto-choices button');
+if (await forget.count()) {
+  ok(await forget.getAttribute('aria-disabled') === 'false', 'a la configuració es poden esborrar les tries');
+  await forget.click();
+  await wait(150);
+} else {
+  ok(false, 'falta el botó de la configuració per esborrar les tries');
+  await page.evaluate(() => localStorage.removeItem('lecaa-docs:pictos:ca'));
+}
+await page.keyboard.press('Escape');
+await wait(200);
+ok(await page.evaluate(() => !localStorage.getItem('lecaa-docs:pictos:ca')) && (await pictos()).length === 2, 'en esborrar-les tornen els pictogrames: ' + JSON.stringify(await pictos()));
+await ed.click();
 
 // 6. the toolbar button turns them off and on, and it matches the settings
 const btn = page.locator('.toolbar button[aria-label="Pictogrames damunt de les paraules"]');
@@ -293,6 +344,7 @@ await page.mouse.click(como.x, como.y);
 await page.waitForSelector('.picto-chooser');
 const comoIds = await page.evaluate(() => [...document.querySelectorAll('.picto-chooser .picto-option img')].map(i => i.getAttribute('src').match(/(\d+)\.png/)[1]));
 ok(comoIds[0] === '12313' && comoIds.includes('2349'), 'el selector de «como» també ofereix «comer»: ' + JSON.stringify(comoIds.slice(0, 5)));
+await page.check('.picto-always input');
 await page.click('.picto-chooser .picto-option img[src$="/2349.png"]');
 await wait(150);
 ok((await pictos()).includes('como:2349') && await page.evaluate(() => JSON.parse(localStorage.getItem('lecaa-docs:pictos:es')).como === 2349 && !JSON.parse(localStorage.getItem('lecaa-docs:pictos:ca') || '{}').como),
