@@ -9,7 +9,7 @@ import { settings, type LetterMode, type PictoShow, type Settings, type SpellMod
 import { recordedVoices, speech, type VoiceInfo } from './speech';
 import { neural } from './speech/neural';
 import { saveChoice, sizes as offlineSizes } from './offline';
-import { allPictoIds, deleteOffline, downloadAll, loadPictos, offlineCount, offlineSupported, pictoCredit, pictosAvailable } from './pictos';
+import { allPictoIds, deleteOffline, downloadAll, forgetChoices, loadPictos, offlineCount, offlineSupported, pictoCredit, pictosAvailable, savedChoices } from './pictos';
 import { MODELS } from './speech/neural/catalog';
 import { h, icon, toast } from './ui';
 
@@ -160,6 +160,24 @@ function neuralVoicesBox(onInstalled: (voiceId: string) => void) {
   neural.onStateChanged(() => { if (box.isConnected) void render(); });
   void render();
   return box;
+}
+
+// The pictograms chosen "every time" for a word (or none), on this device and in this language: they
+// can all be forgotten here (Marc, 4/12/2026). Choices for one place go with the document.
+function pictoChoicesBox() {
+  const n = savedChoices();
+  const text = () => (savedChoices()
+    ? T('Paraules amb un pictograma triat per a cada vegada (o cap): {n}.', 'Palabras con un pictograma elegido para cada vez (o ninguno): {n}.', { n: savedChoices() })
+    : T('No hi ha cap pictograma triat per a cada vegada.', 'No hay ningún pictograma elegido para cada vez.'));
+  const line = h('p', { class: 'hint' }, text());
+  // aria-disabled, not disabled: the focus stays on the button (and Escape still closes the panel).
+  const btn = h('button', { type: 'button', class: 'small-btn', 'aria-disabled': String(n === 0), onclick: () => {
+    if (!savedChoices()) return;
+    forgetChoices();
+    line.textContent = text();
+    btn.setAttribute('aria-disabled', 'true');
+  } }, T('Torna als pictogrames de sempre', 'Volver a los pictogramas de siempre'));
+  return h('div', { class: 'field picto-choices' }, line, btn);
 }
 
 // How the pictograms are shown: always, a few seconds after each word, or only on the word of the
@@ -358,7 +376,8 @@ export function openSettings(onClose: () => void) {
           range(T('Mida del pictograma', 'Tamaño del pictograma'), 1.4, 3, 0.2, x => x.pictos.size, (x, v) => { x.pictos.size = v; }, v => T('{n} vegades la lletra', '{n} veces la letra', { n: Math.round(v * 10) / 10 })),
           check(T('Només paraules amb contingut', 'Solo palabras con contenido'), T('Sense pictograma per als articles, preposicions, conjuncions i pronoms febles (el, de, i, que, es…).', 'Sin pictograma para los artículos, preposiciones, conjunciones y pronombres átonos (el, de, y, que, se…).'), x => x.pictos.contentOnly, (x, v) => { x.pictos.contentOnly = v; })),
         pictoShowBox(),
-        h('p', { class: 'hint' }, T('Toca un pictograma per triar-ne un altre per a aquella paraula, o cap. L’app recorda la tria en aquest dispositiu. Quan es veuen, els pictogrames també es desen al .docx i al PDF.', 'Toca un pictograma para elegir otro para esa palabra, o ninguno. La app recuerda la elección en este dispositivo. Cuando se ven, los pictogramas también se guardan en el .docx y en el PDF.')),
+        h('p', { class: 'hint' }, T('Toca un pictograma per triar-ne un altre per a aquella paraula, o cap. La tria és només per a aquell lloc del document, si no marques «Fes-ho servir cada vegada». Per recuperar el pictograma d’una paraula que no en té, toca la paraula i després el requadre buit que surt a sobre. Quan es veuen, els pictogrames també es desen al .docx i al PDF.', 'Toca un pictograma para elegir otro para esa palabra, o ninguno. La elección es solo para ese lugar del documento, si no marcas «Úsalo cada vez». Para recuperar el pictograma de una palabra que no tiene, toca la palabra y después el recuadro vacío que aparece encima. Cuando se ven, los pictogramas también se guardan en el .docx y en el PDF.')),
+        pictoChoicesBox(),
         h('p', { class: 'hint picto-credit' }, pictoCredit()),
         offlineSupported ? pictosOfflineBox() : null) : null,
       h('fieldset', {}, h('legend', {}, T('Lectura i document', 'Lectura y documento')),

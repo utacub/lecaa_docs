@@ -337,6 +337,15 @@ body.is-locked .page { border-color: var(--focus); box-shadow: 0 0 0 6px var(--f
   width: var(--picto-w, var(--picto-size, 2em)); height: var(--picto-w, var(--picto-size, 2em)); background: var(--picto) center / contain no-repeat;
   cursor: pointer; animation: picto-in .1s ease-out;
 }
+/* A word whose pictogram was taken away on purpose ("Sense pictograma"): while it is touched or has
+   the caret, an empty dashed frame stands where its pictogram was, to choose one again (Marc, 4/12/2026). */
+.ProseMirror.pictos-on .pw-none.pw-here { display: inline-block; position: relative; min-width: var(--picto-w, var(--picto-size, 2em)); text-align: center; line-height: 1.35; text-indent: 0; }
+.ProseMirror.pictos-on .pw-none.pw-here::before {
+  content: ''; position: absolute; left: 50%; bottom: calc(100% + var(--picto-gap)); transform: translateX(-50%);
+  width: var(--picto-w, var(--picto-size, 2em)); height: var(--picto-w, var(--picto-size, 2em)); box-sizing: border-box;
+  border: 2px dashed var(--muted); border-radius: 8px; cursor: pointer;
+}
+@media print { .ProseMirror.pictos-on .pw-none::before { display: none; } }
 /* Nor wider than the sheet: big letters with big pictograms on a phone. */
 @supports (width: 1cqi) {
   .page { container-type: inline-size; }
@@ -381,6 +390,8 @@ body.is-locked .page { border-color: var(--focus); box-shadow: 0 0 0 6px var(--f
 .picto-option img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .picto-option[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-soft); }
 .picto-option:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.picto-always { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; cursor: pointer; }
+.picto-always input { width: 1.2em; height: 1.2em; accent-color: var(--accent); }
 
 /* ---------- install the app (iPad, iPhone, Safari on a Mac) ---------- */
 .install { width: min(560px, calc(100vw - 32px)); }

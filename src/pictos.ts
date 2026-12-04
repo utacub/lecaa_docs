@@ -10,7 +10,7 @@
 // ARASAAC catalogue and the inflected forms of each language (Softcatalà, spanish-dict-tools,
 // FreeLing for Galician and French, and the rules of scripts/pictos-formes.py for English and Basque).
 
-import { Extension } from '@tiptap/core';
+import { Extension, Mark } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
@@ -91,6 +91,33 @@ function choose(word: string, id: number | null) {
   if (id === null) delete choices[word]; else choices[word] = id;
   try { localStorage.setItem(CHOICES_KEY, JSON.stringify(choices)); } catch { /* ignore */ }
 }
+// How many words have a choice "always" on this device, in this language (Settings).
+export const savedChoices = () => Object.keys(choices).length;
+export function forgetChoices() {
+  choices = {};
+  try { localStorage.removeItem(CHOICES_KEY); } catch { /* ignore */ }
+  if (editorView) refreshPictos(editorView);
+}
+let editorView: EditorView | null = null;
+
+// ----- a choice for one place only: a mark in the document, kept with it -----
+// A choice made in the chooser is, by default, for that word in that place only (Marc, 4/12/2026: a
+// "no pictogram" made by mistake or for one sentence must not hide the word's pictogram everywhere).
+// It is a mark on the word with the pictogram (0 = none) and the word it was made for: if the word
+// is changed, the mark no longer applies. It is not inclusive, so what is typed next to it is not chosen.
+export const PictoChoice = Mark.create({
+  name: 'pictoChoice',
+  inclusive: false,
+  excludes: '_',
+  addAttributes() {
+    return {
+      id: { default: 0, parseHTML: el => Number(el.getAttribute('data-picto-choice')) || 0, renderHTML: a => ({ 'data-picto-choice': String(a.id) }) },
+      word: { default: '', parseHTML: el => el.getAttribute('data-picto-word') ?? '', renderHTML: a => ({ 'data-picto-word': a.word }) },
+    };
+  },
+  parseHTML: () => [{ tag: 'span[data-picto-choice]' }],
+  renderHTML: ({ HTMLAttributes }) => ['span', HTMLAttributes, 0],
+});
 
 const norm = (w: string) => w.normalize('NFC').replace(/’/g, "'").toLowerCase();
 const TYPE_OF_POS: Record<string, number> = { N: 2, V: 3, A: 4, R: 4 };
@@ -162,11 +189,25 @@ const key = new PluginKey<DecorationSet>('lecaa-pictos');
 // The pictograms of a text: one per word, or one for an expression of two or three words that
 // ARASAAC has as a single pictogram ("pa amb tomàquet"). `from` and `to` are offsets in the text.
 // `finished(to)` says whether the word that ends at `to` is finished; unfinished words wait.
-export interface PictoSpan { from: number; to: number; id: number; word: string }
+// A span with id 0 is a word whose pictogram was taken away on purpose ("Sense pictograma"):
+// it is returned only with `withNone`, so that the screen can offer it back.
+// `chosen(from, to)` gives the choice for one place (a PictoChoice mark): the pictogram if the mark
+// covers exactly those characters, with the same word; null if a mark covers only part of them.
+export interface PictoSpan { from: number; to: number; id: number; word: string; local?: boolean }
+type Chosen = (from: number, to: number, word: string) => number | null | undefined;
 
-export function pictosIn(text: string, finished: (to: number) => boolean = () => true): PictoSpan[] {
+export function pictosIn(text: string, finished: (to: number) => boolean = () => true, chosen: Chosen = () => undefined, withNone = false): PictoSpan[] {
   const words = [...text.matchAll(WORD)].map(m => ({ text: m[0], from: m.index!, to: m.index! + m[0].length }));
   const out: PictoSpan[] = [];
+  const add = (from: number, to: number, word: string): boolean => {
+    const here = chosen(from, to, norm(word));
+    if (here === null) return false;
+    const id = here ?? pictoFor(word);
+    const none = here === 0 || (here === undefined && choices[norm(word)] === 0);
+    if (id) out.push({ from, to, id, word, local: here !== undefined });
+    else if (none && withNone) out.push({ from, to, id: 0, word, local: here !== undefined });
+    return !!id || none;
+  };
   for (let i = 0; i < words.length; i++) {
     if (!finished(words[i].to)) continue;
     let joined = 0;
@@ -175,14 +216,29 @@ export function pictosIn(text: string, finished: (to: number) => boolean = () =>
       if (group.length < n || !finished(group[n - 1].to)) continue;
       const phrase = text.slice(group[0].from, group[n - 1].to);
       if (!/^[^\s]+(?: [^\s]+)+$/.test(phrase)) continue;
-      const id = pictoFor(phrase);
-      if (id) { out.push({ from: group[0].from, to: group[n - 1].to, id, word: phrase }); joined = n; }
+      // An expression whose pictogram was taken away stays without one: its words get none either.
+      if (add(group[0].from, group[n - 1].to, phrase)) joined = n;
     }
     if (joined) { i += joined - 1; continue; }
-    const id = pictoFor(words[i].text);
-    if (id) out.push({ from: words[i].from, to: words[i].to, id, word: words[i].text });
+    add(words[i].from, words[i].to, words[i].text);
   }
   return out;
+}
+
+// The choices for one place in a run of characters: `markOf(i)` is the PictoChoice mark of the
+// character i (its attributes), or undefined.
+export function chosenBy(markOf: (i: number) => { id?: unknown; word?: unknown } | undefined): Chosen {
+  const same = (x?: { id?: unknown; word?: unknown }, y?: { id?: unknown; word?: unknown }) => !!x && !!y && x.id === y.id && x.word === y.word;
+  return (from, to, word) => {
+    const first = markOf(from);
+    let all = !!first, some = false;
+    for (let i = from; i < to; i++) { const m = markOf(i); if (m) some = true; if (!same(m, first)) all = false; }
+    // No mark, or a mark for another word (the word was changed since): the usual pictogram.
+    if (!some || !all || first!.word !== word) return undefined;
+    // The mark goes on past these characters: it is for a longer expression.
+    if ((from > 0 && same(markOf(from - 1), first)) || same(markOf(to), first)) return null;
+    return Number(first!.id) || 0;
+  };
 }
 
 // Whether the pictograms are on screen now (and so go into the saved documents).
@@ -190,18 +246,20 @@ export const pictosShown = () => !!index && settings.value.pictos.enabled && pic
 
 // The text of a textblock with the document position of each character, and where the text node
 // of each character ends: a word in two styles (half bold) gets its pictogram on the first part.
-function textOf(block: PMNode, start: number): { text: string; pos: number[]; nodeEnd: number[] } {
+function textOf(block: PMNode, start: number): { text: string; pos: number[]; nodeEnd: number[]; marks: (Record<string, unknown> | undefined)[] } {
   let text = '';
   const pos: number[] = [];
   const nodeEnd: number[] = [];
+  const marks: (Record<string, unknown> | undefined)[] = [];
   block.forEach((child, offset) => {
     const p = start + offset;
     if (child.isText) {
       const t = child.text ?? '';
-      for (let i = 0; i < t.length; i++) { text += t[i]; pos.push(p + i); nodeEnd.push(p + t.length); }
-    } else { text += ' '; pos.push(p); nodeEnd.push(p + 1); }
+      const m = child.marks.find(x => x.type.name === 'pictoChoice')?.attrs;
+      for (let i = 0; i < t.length; i++) { text += t[i]; pos.push(p + i); nodeEnd.push(p + t.length); marks.push(m); }
+    } else { text += ' '; pos.push(p); nodeEnd.push(p + 1); marks.push(undefined); }
   });
-  return { text, pos, nodeEnd };
+  return { text, pos, nodeEnd, marks };
 }
 
 function build(state: EditorState): DecorationSet {
@@ -214,15 +272,24 @@ function build(state: EditorState): DecorationSet {
   const onDemand = settings.value.pictos.show !== 'always';
   state.doc.descendants((node, pos) => {
     if (!node.isTextblock) return true;
-    const { text, pos: map, nodeEnd } = textOf(node, pos + 1);
+    const { text, pos: map, nodeEnd, marks } = textOf(node, pos + 1);
     const end = pos + 1 + node.content.size;
     // A word is finished when something follows it, or when the caret is elsewhere.
     const docTo = (to: number) => map[to - 1] + 1;
-    for (const p of pictosIn(text, to => docTo(to) < end || caret !== docTo(to))) {
+    const chosen = chosenBy(i => marks[i]);
+    for (const p of pictosIn(text, to => docTo(to) < end || caret !== docTo(to), chosen, true)) {
       const from = map[p.from];
-      const here = onDemand && selFrom <= docTo(p.to) && selTo >= from;
+      const touched = selFrom <= docTo(p.to) && selTo >= from;
+      const common = { 'data-word': norm(p.word), 'data-from': String(from), 'data-to': String(docTo(p.to)), ...(p.local ? { 'data-local': '' } : {}) };
+      // A word without its pictogram on purpose: an empty frame above it while it is touched (or has
+      // the caret), to choose one again.
+      if (!p.id) {
+        decos.push(Decoration.inline(from, Math.min(docTo(p.to), nodeEnd[p.from]), { class: touched ? 'pw-none pw-here' : 'pw-none', 'data-picto': '0', ...common }));
+        continue;
+      }
+      const here = onDemand && touched;
       decos.push(Decoration.inline(from, Math.min(docTo(p.to), nodeEnd[p.from]),
-        { class: here ? 'pw pw-here' : 'pw', 'data-picto': String(p.id), 'data-word': norm(p.word), style: `--picto: url("${absUrl(p.id)}")` }));
+        { class: here ? 'pw pw-here' : 'pw', 'data-picto': String(p.id), ...common, style: `--picto: url("${absUrl(p.id)}")` }));
     }
     return false;
   });
@@ -264,8 +331,9 @@ export function refreshPictos(view: EditorView) {
 
 // The picture of a word sits above its text box: a press there opens the chooser.
 function pictoAt(e: MouseEvent | Touch, target: EventTarget | null): HTMLElement | null {
-  const el = (target as HTMLElement | null)?.closest?.('.pw') as HTMLElement | null;
+  const el = (target as HTMLElement | null)?.closest?.('.pw, .pw-none.pw-here') as HTMLElement | null;
   if (!el || e.clientY >= el.getBoundingClientRect().top) return null;
+  if (el.classList.contains('pw-none')) return el;
   return hidden(el) ? null : el;
 }
 
@@ -287,7 +355,8 @@ export const PictoLayer = Extension.create({
         init: (_, state) => build(state),
         apply: (tr, set, _old, state) => (tr.docChanged || tr.selectionSet || tr.getMeta(REFRESH) ? build(state) : set),
       },
-      view: () => ({
+      view: v => (editorView = v, {
+        destroy() { if (editorView === v) editorView = null; },
         update(view, prev) {
           if (view.state.doc !== prev.doc || !view.state.selection.eq(prev.selection)) warmUp(view.state);
         },
@@ -321,9 +390,28 @@ function openChooser(view: EditorView, el: HTMLElement) {
   document.querySelector('.picto-chooser')?.remove();
   const word = el.dataset.word ?? '';
   const current = Number(el.dataset.picto);
+  const local = el.hasAttribute('data-local');
+  const from = Number(el.dataset.from), to = Number(el.dataset.to);
   const ids = candidates(word).slice(0, 24);
   const close = () => { box.remove(); document.removeEventListener('pointerdown', outside, true); view.focus(); };
-  const pick = (id: number | null) => { choose(word, id); close(); refreshPictos(view); };
+  // The choice for this place: a mark on the word, in the document (undone with Ctrl+Z, saved with it).
+  const mark = (id: number | null) => {
+    const type = view.state.schema.marks.pictoChoice;
+    if (!type || !(to > from) || to > view.state.doc.content.size) return;
+    const tr = view.state.tr.removeMark(from, to, type).setMeta('lecaa-system', true);
+    if (id !== null) tr.addMark(from, to, type.create({ id, word }));
+    view.dispatch(tr);
+  };
+  const always = h('input', { type: 'checkbox', checked: !local && word in choices }) as HTMLInputElement;
+  const pick = (id: number) => {
+    if (always.checked) { choose(word, id); mark(null); } else mark(id);
+    close(); refreshPictos(view);
+  };
+  // Back to the usual one: first the choice for this place, then the one for every place.
+  const usual = () => {
+    if (local) mark(null); else choose(word, null);
+    close(); refreshPictos(view);
+  };
   const outside = (e: Event) => { if (!box.contains(e.target as Node)) close(); };
   const box = h('div', { class: 'picto-chooser', role: 'dialog', 'aria-label': T('Pictogrames per a «{paraula}»', 'Pictogramas para «{paraula}»', { paraula: word }) },
     h('div', { class: 'picto-chooser-title' }, T('Tria el pictograma de «{paraula}»', 'Elige el pictograma de «{paraula}»', { paraula: word })),
@@ -331,9 +419,10 @@ function openChooser(view: EditorView, el: HTMLElement) {
       type: 'button', class: 'picto-option', 'aria-pressed': String(id === current), title: `ARASAAC ${id}`,
       onclick: () => pick(id),
     }, h('img', { src: pictoUrl(id), alt: `${word} (${id})`, loading: 'lazy' })))),
+    h('label', { class: 'picto-always' }, always, ' ', T('Fes-ho servir cada vegada que escrigui «{paraula}»', 'Úsalo cada vez que escriba «{paraula}»', { paraula: word })),
     h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'small-btn', onclick: () => pick(0) }, T('Sense pictograma', 'Sin pictograma')),
-      word in choices ? h('button', { type: 'button', class: 'small-btn', onclick: () => pick(null) }, T('Torna al de sempre', 'Volver al de siempre')) : null));
+      h('button', { type: 'button', class: 'small-btn', 'aria-pressed': String(current === 0), onclick: () => pick(0) }, T('Sense pictograma', 'Sin pictograma')),
+      local || word in choices ? h('button', { type: 'button', class: 'small-btn picto-usual', onclick: usual }, T('Torna al de sempre', 'Volver al de siempre')) : null));
   box.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   document.body.append(box);
   const r = el.getBoundingClientRect();

@@ -8,7 +8,7 @@
 import type { JSONContent } from '@tiptap/core';
 import { BASE_PT } from './docio';
 import { fontByFamily, fontById } from './fonts';
-import { pictosIn, pictosShown, pictoUrl } from './pictos';
+import { chosenBy, pictosIn, pictosShown, pictoUrl } from './pictos';
 import { settings } from './settings';
 
 // A part of a text node of the document, with its marks.
@@ -68,7 +68,8 @@ export async function layout(content: JSONContent[] = [], o: { base: number; bol
     else if (n.type === 'hardBreak') { breaks.add(text.length); text += ' '; owner.push(n); }
     else if (n.type === 'image') images.push(n);
   }
-  const spans = pictosIn(text);
+  // The choices made for one place (PictoChoice marks) count, as on screen.
+  const spans = pictosIn(text, undefined, chosenBy(i => owner[i]?.marks?.find(m => m.type === 'pictoChoice')?.attrs));
   const inSpan = (i: number) => spans.some(s => s.from < i && i < s.to - 1);
 
   // Units: runs of characters without spaces, except inside an expression; two pictograms in one

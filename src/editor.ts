@@ -11,7 +11,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { itemsForChar, itemsForEnter, playFeedback } from './feedback';
 import { guard } from './guard';
 import { LANG, T } from './i18n';
-import { PictoLayer } from './pictos';
+import { PictoChoice, PictoLayer } from './pictos';
 import { reader, ReaderHighlight } from './reader';
 import { settings } from './settings';
 
@@ -202,6 +202,7 @@ export function createEditor(el: HTMLElement, content: object | string | null) {
       Image.configure({ allowBase64: true, resize: { enabled: true, alwaysPreserveAspectRatio: true, minWidth: 40, minHeight: 40 } }),
       ReaderHighlight,
       PictoLayer,
+      PictoChoice,
       LecaaInput,
     ],
     content: content ?? '',
