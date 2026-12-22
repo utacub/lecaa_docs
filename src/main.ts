@@ -29,6 +29,7 @@ import { fitToVisibleArea } from './viewport';
 import { h, icon, toast } from './ui';
 import lecaaDocsLogo from './assets/marca/lecaa-docs.svg?raw';
 import utacLogo from './assets/marca/utac-negre.webp?url';
+import { version as APP_VERSION } from '../package.json';
 
 neural.onNotice((message, preparing) => toast(message, preparing ? 5000 : 10000));
 
@@ -360,8 +361,12 @@ async function boot() {
   document.addEventListener('pointerdown', e => { if (!langSwitch.contains(e.target as Node)) closeLang(); });
   const brand = h('span', { class: 'brand' },
     h('img', { class: 'utac-logo', src: utacLogo, alt: 'UTAC' }),
-    h('span', { class: 'lecaa-docs-logo', role: 'img', 'aria-label': 'LECAA Docs' }));
-  (brand.lastChild as HTMLElement).innerHTML = lecaaDocsLogo;
+    // The version sits at the foot of the final «s» of Docs, so it shows which one has loaded without
+    // opening About (Marc, 22/12/2026).
+    h('span', { class: 'lecaa-docs-mark' },
+      h('span', { class: 'lecaa-docs-logo', role: 'img', 'aria-label': 'LECAA Docs' }),
+      h('span', { class: 'brand-version', title: `${T('Versió', 'Versión')} ${APP_VERSION}` }, `v${APP_VERSION}`)));
+  (brand.querySelector('.lecaa-docs-logo') as HTMLElement).innerHTML = lecaaDocsLogo;
   const topbar = h('header', { class: 'topbar' }, brand, title, saveState, langSwitch, warning, actions);
 
   document.getElementById('app')!.replaceWith(topbar, toolbar, workspace);
