@@ -19,7 +19,9 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - name: Pictograms joined in large files, for "save them all" in the settings
-        run: python3 -I scripts/pictos-paquets.py public/pictos
+        run: |
+          python3 -I scripts/pictos-paquets.py public/pictos
+          python3 -I scripts/pictos-paquets.py public/pictos 8 bn paquets-bn
       - run: npm run build
       - run: npm run build:single
       - run: npx vitest run --passWithNoTests
@@ -60,7 +62,7 @@ jobs:
         run: |
           mkdir -p portatil/LECAA-Docs
           cp dist-single/index.html portatil/LECAA-Docs/LECAA-Docs.html
-          cp -r public/pictos portatil/LECAA-Docs/pictos && rm -rf portatil/LECAA-Docs/pictos/paquets
+          cp -r public/pictos portatil/LECAA-Docs/pictos && rm -rf portatil/LECAA-Docs/pictos/paquets portatil/LECAA-Docs/pictos/paquets-bn
       - uses: actions/upload-artifact@v4
         with: { name: LECAA-Docs-portatil, path: portatil }
       - name: Site for GitHub Pages (online edition + single file)

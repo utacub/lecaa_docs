@@ -404,6 +404,11 @@ body.is-locked .page { border-color: var(--focus); box-shadow: 0 0 0 6px var(--f
 .install-option input { width: 22px; height: 22px; margin: 1px 0 0; flex: none; accent-color: var(--accent); }
 .install-option .hint { display: block; color: var(--muted); font-size: 14px; margin-top: 2px; }
 .install-size { color: var(--muted); font-weight: 700; white-space: nowrap; }
+/* Which pictograms, under «L’app i tots els pictogrames»: in colour, in black and white or both. */
+.install-styles { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: -2px 0 0 50px; }
+.install-style { display: flex; gap: 8px; align-items: center; cursor: pointer; font-size: 16px; min-height: 32px; }
+.install-style input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.install-options:has(input[value="app"]:checked) .install-styles { opacity: .6; }
 .install-options[disabled] .install-option { cursor: default; opacity: .75; }
 .install-wifi svg { width: 20px; height: 20px; vertical-align: -4px; color: var(--accent); }
 .install-space:empty { display: none; }

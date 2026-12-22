@@ -63,10 +63,10 @@ ok(await page.evaluate(async () => (await caches.keys()).includes('lecaa-pictos-
 // Settings: save them all.
 await page.click('[aria-label="Configuració"]');
 await wait(400);
-await page.getByRole('button', { name: /^Desa (’ls tots|la resta)/ }).click();
+await page.locator('.picto-offline button[data-style="color"]', { hasText: /^Desa(’ls tots| la resta)/ }).click();
 const t0 = Date.now();
 await page.waitForFunction(() => /Tots els pictogrames/.test(document.querySelector('.toast')?.textContent ?? ''), null, { timeout: 600000 });
-const statusText = () => [...document.querySelectorAll('.drawer .hint')].map(e => e.textContent).find(t => t.startsWith('Sense connexió'));
+const statusText = () => [...document.querySelectorAll('.drawer .hint')].map(e => e.textContent).find(t => t.startsWith('En color:'));
 await page.waitForFunction(`/: ([\\d.]+) de \\1 /.test((${statusText})() ?? '')`, null, { timeout: 10000 }).catch(() => {});
 const status = await page.evaluate(statusText);
 ok(/: ([\d.]+) de \1 /.test(status ?? '') && /13\.\d{3} de/.test(status), `es desen tots en ${Math.round((Date.now() - t0) / 1000)} s: ${status}`);
@@ -145,11 +145,13 @@ await page.click('.install-btn');
 await page.waitForSelector('dialog.install .install-size:not(:empty)');
 const dlgText = await page.locator('dialog.install').textContent();
 const sizesShown = await page.locator('dialog.install .install-size').allTextContents();
-ok(sizesShown.length === 2 && sizesShown.every(t => /· \d+ MB/.test(t)) && /wifi/.test(dlgText) && /Només l’app/.test(dlgText) && /tots els pictogrames d’ARASAAC/.test(dlgText),
-  'el diàleg diu què ocupa cada opció (només l’app / també tots els pictogrames) i recomana la wifi: ' + sizesShown.join(' '));
+ok(sizesShown.length === 4 && sizesShown.every(t => /· \d+ MB/.test(t)) && /wifi/.test(dlgText) && /Només l’app/.test(dlgText) && /tots els pictogrames d’ARASAAC/.test(dlgText) && /En color/.test(dlgText) && /En blanc i negre/.test(dlgText),
+  'el diàleg diu què ocupa cada opció (només l’app / també tots els pictogrames, en color i en blanc i negre) i recomana la wifi: ' + sizesShown.join(' '));
 await page.waitForFunction(() => document.querySelector('dialog.install .install-space')?.textContent);
 ok(/Espai disponible per a aquesta app al navegador: [\d.]+ MB/.test(await page.locator('dialog.install .install-space').textContent()), 'el diàleg mostra l’espai disponible');
 ok(await page.evaluate(() => document.querySelector('dialog.install input[value="all"]').checked), 'per defecte, també tots els pictogrames');
+ok(await page.evaluate(() => [...document.querySelectorAll('dialog.install input[name="install-style"]')].map(i => i.value + (i.checked ? '*' : '')).join()) === 'color*,bn',
+  'es pot triar si es descarreguen en color, en blanc i negre o tots dos; per defecte, els que es fan servir (en color)');
 await ctx.setOffline(true);
 await page.click('dialog.install .small-btn.primary');
 await page.waitForSelector('dialog.install .install-message.warn', { timeout: 30000 });
@@ -165,7 +167,7 @@ await page.waitForSelector('dialog.install .install-message.done', { timeout: 30
 const last = labels.at(-1) ?? '';
 ok(/^(\d+) de \1 MB \(100 %\)$/.test(last) && labels.every(t => /^\d+ de \d+ MB \(\d+ %\)$/.test(t)), `barra de progrés «X de Y MB (Z %)» fins al final: ${labels[0]} … ${last}`);
 ok(await page.evaluate(async ([name, url]) => !!(await (await caches.open(name)).match(url)), [appCache, dropped]), 'el fitxer de l’app que faltava torna a ser al dispositiu');
-ok(await page.evaluate(() => localStorage.getItem('lecaa-docs:sense-connexio')) === 'all', 'la tria es desa (l’app i tots els pictogrames)');
+ok(await page.evaluate(() => localStorage.getItem('lecaa-docs:sense-connexio')) === 'all' && await page.evaluate(() => localStorage.getItem('lecaa-docs:sense-connexio-pictos')) === 'color', 'la tria es desa (l’app i tots els pictogrames en color)');
 ok(await page.evaluate(async () => (await navigator.storage.persisted?.()) !== undefined), 'es demana que el navegador no esborri les dades (persist)');
 await page.click('dialog.install .install-actions .small-btn:not(.primary)');
 await wait(200);
@@ -176,9 +178,20 @@ await page.screenshot({ path: 'test-results/pwa-installed.png' });
 await page.click('[aria-label="Configuració"]');
 await wait(400);
 page.once('dialog', d => d.accept());
-await page.getByRole('button', { name: 'Esborra’ls' }).click();
-await page.getByRole('button', { name: /^Desa’ls tots \(\d+ MB\)$/ }).waitFor({ timeout: 30000 });
+await page.locator('.picto-offline button[data-style="color"]', { hasText: 'Esborra’ls' }).click();
+await page.locator('.picto-offline button[data-style="color"]', { hasText: /^Desa’ls tots \(\d+ MB\)$/ }).waitFor({ timeout: 30000 });
 ok(await page.evaluate(() => localStorage.getItem('lecaa-docs:sense-connexio')) === 'app', 'a Configuració es pot canviar la tria: «Esborra’ls» la torna a «només l’app», i «Desa’ls tots» mostra els MB');
+// The black and white ones, from the settings: all of them on the device, in their own folder.
+await page.locator('.picto-offline button[data-style="bn"]', { hasText: /^Desa’ls tots \(\d+ MB\)$/ }).click();
+await page.locator('.picto-offline button[data-style="bn"]', { hasText: 'Esborra’ls' }).waitFor({ timeout: 300000 });
+const bnSaved = await page.evaluate(async () => {
+  const keys = (await (await caches.open('lecaa-docs-pictogrames')).keys()).map(r => new URL(r.url).pathname);
+  return { bn: keys.filter(k => k.includes('/pictos/bn/')).length, img: keys.filter(k => k.includes('/pictos/img/')).length,
+    choice: localStorage.getItem('lecaa-docs:sense-connexio'), styles: localStorage.getItem('lecaa-docs:sense-connexio-pictos'),
+    text: document.querySelector('.picto-offline').textContent };
+});
+ok(bnSaved.bn > 13000 && bnSaved.img < 50 && bnSaved.choice === 'all' && bnSaved.styles === 'bn' && /En blanc i negre: ([\d.]+) de \1 pictogrames/.test(bnSaved.text),
+  'a Configuració es poden desar tots els pictogrames en blanc i negre, a part dels de color: ' + JSON.stringify({ ...bnSaved, text: undefined }));
 await page.keyboard.press('Escape');
 
 const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';

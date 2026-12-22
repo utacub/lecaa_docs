@@ -2,18 +2,20 @@
 """Joins the pack's images in a few large files, so that "save them all" in the settings makes
 about ten downloads instead of one per pictogram (13,890).
 
-Usage: python3 -I scripts/pictos-paquets.py PICTOS_DIR [MAX_MB=8]
+Usage: python3 -I scripts/pictos-paquets.py PICTOS_DIR [MAX_MB=8] [IMG=img] [OUT=paquets]
+       (black and white: python3 -I scripts/pictos-paquets.py public/pictos 8 bn paquets-bn)
 
-Reads PICTOS_DIR/img/<id>.png, only for the pictograms that the word indexes (PICTOS_DIR/index-*.js,
-one per language) can show, and writes PICTOS_DIR/paquets/<n>.bin (the PNG files one after the
-other) and PICTOS_DIR/paquets/index.json: {"v": 1, "files": ["0.bin", …], "parts": [[id, offset,
+Reads PICTOS_DIR/IMG/<id>.png, only for the pictograms that the word indexes (PICTOS_DIR/index-*.js,
+one per language) can show, and writes PICTOS_DIR/OUT/<n>.bin (the PNG files one after the
+other) and PICTOS_DIR/OUT/index.json: {"v": 1, "files": ["0.bin", …], "parts": [[id, offset,
 length, …] per file]}. The app splits them again into one image per pictogram on the device.
 """
 import json, os, sys
 
 pictos = sys.argv[1]
 max_bytes = int(float(sys.argv[2] if len(sys.argv) > 2 else 8) * 1_000_000)
-img, out = os.path.join(pictos, 'img'), os.path.join(pictos, 'paquets')
+img = os.path.join(pictos, sys.argv[3] if len(sys.argv) > 3 else 'img')
+out = os.path.join(pictos, sys.argv[4] if len(sys.argv) > 4 else 'paquets')
 os.makedirs(out, exist_ok=True)
 shown = set()
 for name in sorted(os.listdir(pictos)):

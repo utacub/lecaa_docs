@@ -1,6 +1,7 @@
 Pictogrames
 -----------
-Els pictogrames de la carpeta img/ són d'ARASAAC (https://arasaac.org).
+Els pictogrames de les carpetes img/ (en color) i bn/ (en blanc i negre) són d'ARASAAC
+(https://arasaac.org).
 Autor pictogramas: Sergio Palao. Origen: ARASAAC (https://arasaac.org). Licencia: CC (BY-NC-SA).
 Propiedad: Gobierno de Aragón (España).
 (Autor dels pictogrames: Sergio Palao. Origen: ARASAAC. Llicència: CC (BY-NC-SA). Propietat: Govern
@@ -10,7 +11,8 @@ Llicència: Creative Commons Reconeixement-NoComercial-CompartirIgual (BY-NC-SA)
 https://creativecommons.org/licenses/by-nc-sa/4.0/deed.ca. Condicions d'ús d'ARASAAC:
 https://arasaac.org/terms-of-use. Les condicions d'ARASAAC diuen «CC BY-NC-SA» sense número de
 versió; la 4.0 és la que indiquen CATEDU (Govern d'Aragó) i Global Symbols.
-Les imatges s'han reduït a 192 px amb 256 colors: és una obra derivada i es distribueix amb la
+Les imatges s'han reduït a 192 px amb 256 colors (les de bn/, a partir de la versió en blanc i
+negre d'ARASAAC, també s'han passat a grisos): és una obra derivada i es distribueix amb la
 mateixa llicència. No es poden fer servir amb finalitat comercial.
 Els documents que es fan amb LECAA Docs i que porten pictogrames també són materials fets amb
 recursos d'ARASAAC: només es poden compartir sense finalitat comercial, amb la mateixa llicència i

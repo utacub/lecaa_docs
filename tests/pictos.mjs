@@ -242,6 +242,42 @@ await page.keyboard.press('Escape');
 await wait(200);
 await ed.click();
 
+// 6c. black and white (Marc, 22/12/2026): ARASAAC's own version, chosen in the settings; the chooser
+// offers the same version. The few that ARASAAC has only in colour are there in colour.
+await clear();
+await page.keyboard.type('casa ', { delay: 60 });
+await page.click('[aria-label="Configuració"]');
+await page.waitForSelector('.drawer');
+const styles = await page.evaluate(() => [...document.querySelectorAll('.drawer input[name="picto-style"]')].map(r => r.value + (r.checked ? '*' : '')));
+await page.click('.drawer input[name="picto-style"][value="bn"]');
+await wait(300);
+await page.keyboard.press('Escape');
+await wait(200);
+const bn = await page.evaluate(async () => {
+  const el = document.querySelector('.ProseMirror .pw');
+  const bg = getComputedStyle(el, '::before').backgroundImage.match(/url\("(.+)"\)/)[1];
+  const i = new Image(); i.src = bg; await i.decode().catch(() => {});
+  // Every visible pixel is grey: red, green and blue are (almost) the same.
+  const c = document.createElement('canvas'); c.width = c.height = i.naturalWidth || 1;
+  const g = c.getContext('2d'); g.drawImage(i, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data;
+  let colour = 0, ink = 0;
+  for (let k = 0; k < d.length; k += 4) if (d[k + 3] > 32) { ink++; if (Math.max(d[k], d[k + 1], d[k + 2]) - Math.min(d[k], d[k + 1], d[k + 2]) > 12) colour++; }
+  return { bg: bg.replace(location.origin, ''), w: i.naturalWidth, ink, colour, setting: window.lecaa.settings.value.pictos.style };
+});
+ok(JSON.stringify(styles) === '["color*","bn"]' && /\/pictos\/bn\/2317\.png$/.test(bn.bg) && bn.w === 192 && bn.ink > 500 && bn.colour === 0 && bn.setting === 'bn',
+  'en blanc i negre, el pictograma de «casa» és la versió en grisos d’ARASAAC: ' + JSON.stringify({ styles, ...bn }));
+const bnBox = await page.evaluate(() => { const r = document.querySelector('.ProseMirror .pw').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top - 15 }; });
+await page.mouse.click(bnBox.x, bnBox.y);
+await page.waitForSelector('.picto-chooser');
+const chooserBn = await page.evaluate(() => [...document.querySelectorAll('.picto-chooser img')].every(i => i.src.includes('/pictos/bn/')));
+ok(chooserBn, 'el selector també ofereix els pictogrames en blanc i negre');
+await page.keyboard.press('Escape');
+await page.evaluate(() => window.lecaa.settings.update(s => { s.pictos.style = 'color'; }));
+await wait(200);
+ok((await page.evaluate(() => getComputedStyle(document.querySelector('.ProseMirror .pw'), '::before').backgroundImage)).includes('/pictos/img/2317.png'), 'i es pot tornar al color');
+await ed.click();
+
 // 7. the document itself does not change (no pictograms in the saved content)
 ok(!JSON.stringify(await page.evaluate(() => window.lecaa.editor.getJSON())).includes('picto'), 'el document desat no conté pictogrames');
 

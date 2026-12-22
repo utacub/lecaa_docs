@@ -4,7 +4,8 @@
 // them when they are shown (pictos-export.ts).
 //
 // The pictograms travel apart from the app, as a "pictos" folder next to it (pictos/index-ca.js,
-// pictos/index-es.js... and pictos/img/<id>.png, the same images for every language), because their
+// pictos/index-es.js... and pictos/img/<id>.png, the same images for every language; pictos/bn/<id>.png
+// are the same pictograms in black and white), because their
 // licence (CC BY-NC-SA 4.0) is not the app's (GPL). The index is a script, not JSON, so it also
 // loads when the app is opened as a file (file://). scripts/pictos-index.py builds it from the
 // ARASAAC catalogue and the inflected forms of each language (Softcatalà, spanish-dict-tools,
@@ -16,7 +17,7 @@ import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import type { IconNode } from 'lucide';
 import { LANG, T } from './i18n';
-import { settings } from './settings';
+import { settings, type PictoStyle } from './settings';
 import { inTauri } from './speech/native';
 import { h } from './ui';
 import { STORAGE } from './storage-name';
@@ -32,9 +33,16 @@ export const PictoIcon: IconNode = [
 ];
 
 export const PICTOS_BASE = './pictos/';
-export const pictoUrl = (id: number) => `${PICTOS_BASE}img/${id}.png`;
+// Where each version of the images is, and the large files that join them for "save them all".
+// The black and white ones are ARASAAC's own («nocolor»), reduced like the colour ones
+// (scripts/pictos-imatges.py); the few that ARASAAC has only in colour are there in colour.
+export const PICTO_STYLES: PictoStyle[] = ['color', 'bn'];
+const IMG_DIR: Record<PictoStyle, string> = { color: 'img', bn: 'bn' };
+const PACKS_DIR: Record<PictoStyle, string> = { color: 'paquets', bn: 'paquets-bn' };
+export const pictoStyle = (): PictoStyle => (settings.value.pictos.style === 'bn' ? 'bn' : 'color');
+export const pictoUrl = (id: number, style: PictoStyle = pictoStyle()) => `${PICTOS_BASE}${IMG_DIR[style]}/${id}.png`;
 // CSS resolves a url() inside a custom property against the stylesheet, so decorations get it whole.
-const absUrl = (id: number) => new URL(pictoUrl(id), document.baseURI).href;
+const absUrl = (id: number, style?: PictoStyle) => new URL(pictoUrl(id, style), document.baseURI).href;
 
 interface Index {
   v: number;
@@ -299,7 +307,7 @@ function build(state: EditorState): DecorationSet {
 // The pictogram of the word being written is fetched before the word is finished, so that it is
 // already in memory when the space comes and appears at once, even when the service worker has to
 // wake up first. The last ones are kept, so a word that is erased and written again needs nothing.
-const warm = new Map<number, HTMLImageElement>();
+const warm = new Map<string, HTMLImageElement>();
 
 function warmUp(state: EditorState) {
   if (!pictosShown() || !state.selection.empty) return;
@@ -307,11 +315,12 @@ function warmUp(state: EditorState) {
   if (!$head.parent.isTextblock) return;
   const before = textOf($head.parent, $head.start()).text.slice(0, $head.parentOffset);
   const last = pictosIn(before).at(-1);
-  if (!last || last.to !== before.length || warm.has(last.id)) return;
+  const url = last ? absUrl(last.id) : '';
+  if (!last || last.to !== before.length || warm.has(url)) return;
   const img = new Image();
-  img.src = absUrl(last.id);
+  img.src = url;
   img.decode().catch(() => { /* offline and not saved: it shows nothing either way */ });
-  warm.set(last.id, img);
+  warm.set(url, img);
   if (warm.size > 40) warm.delete(warm.keys().next().value!);
 }
 
@@ -447,20 +456,24 @@ export function allPictoIds(): number[] {
   return [...ids].sort((a, b) => a - b);
 }
 
-async function cachedIds(): Promise<Set<number>> {
+async function cachedIds(style: PictoStyle): Promise<Set<number>> {
   const c = await caches.open(PICTOS_CACHE);
   const ids = new Set<number>();
+  const dir = `/pictos/${IMG_DIR[style]}/`;
   for (const r of await c.keys()) {
-    const m = new URL(r.url).pathname.match(/\/pictos\/img\/(\d+)\.png$/);
+    const path = new URL(r.url).pathname;
+    const at = path.lastIndexOf(dir);
+    const m = at >= 0 ? path.slice(at + dir.length).match(/^(\d+)\.png$/) : null;
     if (m) ids.add(Number(m[1]));
   }
   return ids;
 }
 
-// How many pictograms of this language are on the device (both languages share the images).
-export async function offlineCount(): Promise<number> {
+// How many pictograms of this language are on the device, in colour or in black and white (every
+// language shares the images).
+export async function offlineCount(style: PictoStyle = pictoStyle()): Promise<number> {
   try {
-    const have = await cachedIds();
+    const have = await cachedIds(style);
     return allPictoIds().filter(id => have.has(id)).length;
   } catch { return 0; }
 }
@@ -471,11 +484,12 @@ export async function offlineCount(): Promise<number> {
 // pictogram is shown.
 interface Packs { v: number; files: string[]; parts: number[][] }
 
-export async function downloadAll(onProgress: (done: number, total: number) => void, signal: AbortSignal): Promise<{ saved: number; failed: number }> {
+export async function downloadAll(style: PictoStyle, onProgress: (done: number, total: number) => void, signal: AbortSignal): Promise<{ saved: number; failed: number }> {
   await navigator.storage?.persist?.().catch(() => false);
   const c = await caches.open(PICTOS_CACHE);
-  const packs = await (await fetch(PICTOS_BASE + 'paquets/index.json', { signal, cache: 'no-cache' })).json() as Packs;
-  const have = await cachedIds();
+  const packsUrl = `${PICTOS_BASE}${PACKS_DIR[style]}/`;
+  const packs = await (await fetch(packsUrl + 'index.json', { signal, cache: 'no-cache' })).json() as Packs;
+  const have = await cachedIds(style);
   const total = packs.parts.reduce((n, p) => n + p.length / 3, 0);
   let done = 0, failed = 0;
   for (let f = 0; f < packs.files.length && !signal.aborted; f++) {
@@ -485,13 +499,13 @@ export async function downloadAll(onProgress: (done: number, total: number) => v
     onProgress(done, total);
     if (!todo.length) continue;
     let data: ArrayBuffer;
-    try { data = await (await fetch(PICTOS_BASE + 'paquets/' + packs.files[f], { signal })).arrayBuffer(); }
+    try { data = await (await fetch(packsUrl + packs.files[f], { signal })).arrayBuffer(); }
     catch { if (!signal.aborted) { failed += todo.length; done += todo.length; } continue; }
     for (let k = 0; k < todo.length && !signal.aborted; k += 50) {
       await Promise.all(todo.slice(k, k + 50).map(i => {
         const [id, off, len] = [part[i], part[i + 1], part[i + 2]];
         const body = new Blob([data.slice(off, off + len)], { type: 'image/png' });
-        return c.put(absUrl(id), new Response(body, { headers: { 'Content-Type': 'image/png' } }));
+        return c.put(absUrl(id, style), new Response(body, { headers: { 'Content-Type': 'image/png' } }));
       }));
       done += Math.min(50, todo.length - k);
       onProgress(done, total);
@@ -500,7 +514,8 @@ export async function downloadAll(onProgress: (done: number, total: number) => v
   return { saved: done - failed, failed };
 }
 
-export async function deleteOffline() {
+export async function deleteOffline(style: PictoStyle) {
   const c = await caches.open(PICTOS_CACHE);
-  await Promise.all((await c.keys()).filter(r => r.url.includes('/pictos/img/')).map(r => c.delete(r)));
+  const dir = `/pictos/${IMG_DIR[style]}/`;
+  await Promise.all((await c.keys()).filter(r => new URL(r.url).pathname.includes(dir)).map(r => c.delete(r)));
 }
