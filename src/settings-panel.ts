@@ -5,11 +5,11 @@ import { BCP47, isLangVoice, LANG, T } from './i18n';
 import { HAS_LETTER_SOUNDS } from './letters';
 import { askNewPassword } from './lock';
 import { inTauri } from './speech/native';
-import { settings, type LetterMode, type PictoShow, type Settings, type SpellMode } from './settings';
+import { settings, type LetterMode, type PictoShow, type PictoStyle, type Settings, type SpellMode } from './settings';
 import { recordedVoices, speech, type VoiceInfo } from './speech';
 import { neural } from './speech/neural';
-import { saveChoice, sizes as offlineSizes } from './offline';
-import { allPictoIds, deleteOffline, downloadAll, forgetChoices, loadPictos, offlineCount, offlineSupported, pictoCredit, pictosAvailable, savedChoices } from './pictos';
+import { chosenStyles, saveChoice, savedChoice, saveStyles, sizes as offlineSizes } from './offline';
+import { allPictoIds, deleteOffline, downloadAll, forgetChoices, loadPictos, offlineCount, offlineSupported, PICTO_STYLES, pictoCredit, pictosAvailable, savedChoices } from './pictos';
 import { MODELS } from './speech/neural/catalog';
 import { h, icon, toast } from './ui';
 
@@ -77,48 +77,79 @@ function noVoicesHelp() {
 const mb = (bytes: number) => `${Math.round(bytes / 1_000_000)} MB`;
 const thousands = (n: number) => n.toLocaleString(BCP47);
 
-// All the pictograms on this device, to use them without a connection (about 70 MB).
+const STYLE_NAME = (style: PictoStyle) => (style === 'bn' ? T('En blanc i negre', 'En blanco y negro') : T('En color', 'En color'));
+
+// The device's choice for "without a connection" (as in the install dialog), after saving or
+// deleting all the pictograms of one version: when the app opens, it finishes what is missing.
+function keepStyle(style: PictoStyle, keep: boolean) {
+  const styles = savedChoice() === 'all' ? chosenStyles() : [];
+  const next = PICTO_STYLES.filter(s => (s === style ? keep : styles.includes(s)));
+  saveStyles(next);
+  saveChoice(next.length ? 'all' : 'app');
+}
+
+// All the pictograms on this device, to use them without a connection: in colour (about 70 MB),
+// in black and white (about 40 MB), or both.
 function pictosOfflineBox() {
-  const box = h('div', { class: 'neural-item' });
+  const box = h('div', { class: 'neural-item picto-offline' });
+  const title = () => h('div', { class: 'neural-title' }, T('Pictogrames sense connexió', 'Pictogramas sin conexión'));
   let abort: AbortController | null = null;
   const render = async () => {
     await loadPictos();
     const total = allPictoIds().length;
-    const have = await offlineCount();
-    const status = h('p', { class: 'hint' }, total
-      ? T('Sense connexió: {n} de {total} pictogrames desats en aquest dispositiu. Els que es fan servir es desen sols.',
-        'Sin conexión: {n} de {total} pictogramas guardados en este dispositivo. Los que se usan se guardan solos.', { n: thousands(have), total: thousands(total) })
-      : T('No s’han trobat els pictogrames.', 'No se han encontrado los pictogramas.'));
-    const buttons = h('div', { class: 'row' });
-    const size = Math.max(1, Math.round((await offlineSizes()).pictos * (1 - have / (total || 1)) / 1_000_000)).toLocaleString(BCP47);
-    if (total && have < total) buttons.append(h('button', { class: 'small-btn', type: 'button', onclick: () => void download() }, have ? T('Desa la resta ({size} MB)', 'Guardar el resto ({size} MB)', { size }) : T('Desa’ls tots ({size} MB)', 'Guardarlos todos ({size} MB)', { size })));
-    if (have) buttons.append(h('button', { class: 'small-btn', type: 'button', onclick: async () => {
-      if (!confirm(T('Vols esborrar els pictogrames desats en aquest dispositiu? Es tornaran a baixar quan es facin servir.', '¿Quieres borrar los pictogramas guardados en este dispositivo? Se volverán a descargar cuando se usen.'))) return;
-      // From now on, each pictogram is kept when it is shown, and none is downloaded on its own.
-      saveChoice('app');
-      await deleteOffline(); void render();
-    } }, T('Esborra’ls', 'Borrarlos')));
-    box.replaceChildren(h('div', { class: 'neural-title' }, T('Pictogrames sense connexió', 'Pictogramas sin conexión')), status, buttons);
+    if (!total) { box.replaceChildren(title(), h('p', { class: 'hint' }, T('No s’han trobat els pictogrames.', 'No se han encontrado los pictogramas.'))); return; }
+    const sz = await offlineSizes();
+    const rows = await Promise.all(PICTO_STYLES.map(async style => {
+      const have = await offlineCount(style);
+      const status = h('p', { class: 'hint' }, h('strong', {}, STYLE_NAME(style)), ': ',
+        T('{n} de {total} pictogrames desats en aquest dispositiu.', '{n} de {total} pictogramas guardados en este dispositivo.', { n: thousands(have), total: thousands(total) }));
+      const buttons = h('div', { class: 'row' });
+      const size = Math.max(1, Math.round(sz.pictos[style] * (1 - have / total) / 1_000_000)).toLocaleString(BCP47);
+      if (have < total) buttons.append(h('button', { class: 'small-btn', type: 'button', 'data-style': style, onclick: () => void download(style) }, have ? T('Desa la resta ({size} MB)', 'Guardar el resto ({size} MB)', { size }) : T('Desa’ls tots ({size} MB)', 'Guardarlos todos ({size} MB)', { size })));
+      if (have) buttons.append(h('button', { class: 'small-btn', type: 'button', 'data-style': style, onclick: async () => {
+        if (!confirm(style === 'bn'
+          ? T('Vols esborrar els pictogrames en blanc i negre desats en aquest dispositiu? Es tornaran a baixar quan es facin servir.', '¿Quieres borrar los pictogramas en blanco y negro guardados en este dispositivo? Se volverán a descargar cuando se usen.')
+          : T('Vols esborrar els pictogrames en color desats en aquest dispositiu? Es tornaran a baixar quan es facin servir.', '¿Quieres borrar los pictogramas en color guardados en este dispositivo? Se volverán a descargar cuando se usen.'))) return;
+        // From now on, each pictogram of this version is kept when it is shown, and none is downloaded on its own.
+        keepStyle(style, false);
+        await deleteOffline(style); void render();
+      } }, T('Esborra’ls', 'Borrarlos')));
+      return [status, buttons];
+    }));
+    box.replaceChildren(title(),
+      h('p', { class: 'hint' }, T('Els que es fan servir es desen sols.', 'Los que se usan se guardan solos.')),
+      ...rows.flat());
   };
-  const download = async () => {
+  const download = async (style: PictoStyle) => {
     if (!navigator.onLine) { toast(T('Cal connexió a internet per desar els pictogrames', 'Hace falta conexión a internet para guardar los pictogramas')); return; }
-    // The device's choice (as in the install dialog): when the app opens, it finishes what is missing.
-    saveChoice('all');
+    keepStyle(style, true);
     abort = new AbortController();
     const bar = h('progress', { max: 1, value: 0, 'aria-label': T('Desant els pictogrames', 'Guardando los pictogramas') }) as HTMLProgressElement;
     const label = h('span', {});
-    box.replaceChildren(h('div', { class: 'neural-title' }, T('Pictogrames sense connexió', 'Pictogramas sin conexión')),
+    box.replaceChildren(title(), h('p', { class: 'hint' }, h('strong', {}, STYLE_NAME(style))),
       h('div', { class: 'neural-progress' }, bar, label),
       h('button', { class: 'small-btn', type: 'button', onclick: () => abort?.abort() }, T('Atura', 'Detener')));
-    const { failed } = await downloadAll((done, total) => { bar.max = total; bar.value = done; label.textContent = T('{n} de {total}', '{n} de {total}', { n: thousands(done), total: thousands(total) }); }, abort.signal);
+    const { failed } = await downloadAll(style, (done, total) => { bar.max = total; bar.value = done; label.textContent = T('{n} de {total}', '{n} de {total}', { n: thousands(done), total: thousands(total) }); }, abort.signal);
     if (!abort.signal.aborted) toast(failed
       ? T('S’han desat els pictogrames, però {n} no s’han pogut baixar.', 'Se han guardado los pictogramas, pero {n} no se han podido descargar.', { n: failed })
-      : T('Tots els pictogrames ja són en aquest dispositiu', 'Todos los pictogramas ya están en este dispositivo'));
+      : style === 'bn'
+        ? T('Tots els pictogrames en blanc i negre ja són en aquest dispositiu', 'Todos los pictogramas en blanco y negro ya están en este dispositivo')
+        : T('Tots els pictogrames en color ja són en aquest dispositiu', 'Todos los pictogramas en color ya están en este dispositivo'));
     abort = null;
     if (box.isConnected) void render();
   };
   void render();
   return box;
+}
+
+// Colour or black and white: ARASAAC publishes both versions of every pictogram.
+function pictoStyleBox() {
+  const style = settings.value.pictos.style;
+  const pick = (v: PictoStyle) => () => upd(x => { x.pictos.style = v; });
+  return h('div', { class: 'subgroup' },
+    h('div', { class: 'hint' }, T('Colors:', 'Colores:')),
+    radio('picto-style', 'color', T('En color', 'En color'), null, style, pick('color')),
+    radio('picto-style', 'bn', T('En blanc i negre', 'En blanco y negro'), T('La versió en blanc i negre d’ARASAAC. Els pocs que ARASAAC només té en color surten en color.', 'La versión en blanco y negro de ARASAAC. Los pocos que ARASAAC solo tiene en color salen en color.'), style, pick('bn')));
 }
 
 // Free Catalan voices that run inside the app: download once, then they work offline.
@@ -375,6 +406,7 @@ export function openSettings(onClose: () => void) {
         h('div', { class: 'subgroup' },
           range(T('Mida del pictograma', 'Tamaño del pictograma'), 1.4, 3, 0.2, x => x.pictos.size, (x, v) => { x.pictos.size = v; }, v => T('{n} vegades la lletra', '{n} veces la letra', { n: Math.round(v * 10) / 10 })),
           check(T('Només paraules amb contingut', 'Solo palabras con contenido'), T('Sense pictograma per als articles, preposicions, conjuncions i pronoms febles (el, de, i, que, es…).', 'Sin pictograma para los artículos, preposiciones, conjunciones y pronombres átonos (el, de, y, que, se…).'), x => x.pictos.contentOnly, (x, v) => { x.pictos.contentOnly = v; })),
+        pictoStyleBox(),
         pictoShowBox(),
         h('p', { class: 'hint' }, T('Toca un pictograma per triar-ne un altre per a aquella paraula, o cap. La tria és només per a aquell lloc del document, si no marques «Fes-ho servir cada vegada». Per recuperar el pictograma d’una paraula que no en té, toca la paraula i després el requadre buit que surt a sobre. Quan es veuen, els pictogrames també es desen al .docx i al PDF.', 'Toca un pictograma para elegir otro para esa palabra, o ninguno. La elección es solo para ese lugar del documento, si no marcas «Úsalo cada vez». Para recuperar el pictograma de una palabra que no tiene, toca la palabra y después el recuadro vacío que aparece encima. Cuando se ven, los pictogramas también se guardan en el .docx y en el PDF.')),
         pictoChoicesBox(),

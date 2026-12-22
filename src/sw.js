@@ -97,7 +97,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.includes('/piper/')) return;
   if (url.pathname.includes('/pictos/')) {
     // The large files with every pictogram are split by the app itself: not kept here as well.
-    if (url.pathname.includes('/pictos/paquets/')) return;
+    if (url.pathname.includes('/pictos/paquets')) return; // paquets/ and paquets-bn/
     // The word index can change with a new pictogram pack: network first, cache when offline.
     if (url.pathname.endsWith('.js')) {
       e.respondWith(fetch(e.request).then(r => {

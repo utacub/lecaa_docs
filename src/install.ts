@@ -7,13 +7,15 @@
 //
 // Before installing, a dialog says how much the app takes on the device, recommends wifi and shows
 // the room the browser has left. In Chromium it lets the person choose whether all the ARASAAC
-// pictograms are downloaded too, its own button opens the browser's prompt, and then it shows the
+// pictograms are downloaded too (in colour, in black and white or both), its own button opens the browser's prompt, and then it shows the
 // download with a progress bar. Safari keeps the installed app's data apart from the browser's, so
 // there the dialog only explains it, and the installed app asks the first time it opens.
 
 import { Download, Share, SquarePlus, Wifi, X } from 'lucide';
 import { BCP47, T } from './i18n';
-import { freeSpace, missingBytes, offlineAppSupported, OfflineError, pictosChoiceSupported, prepare, savedChoice, saveChoice, status, type Choice, type Status } from './offline';
+import { chosenStyles, freeSpace, missingBytes, offlineAppSupported, OfflineError, pictosChoiceSupported, prepare, savedChoice, saveChoice, saveStyles, status, type Choice, type Status } from './offline';
+import { PICTO_STYLES, pictoStyle } from './pictos';
+import type { PictoStyle } from './settings';
 import { inTauri } from './speech/native';
 import { h, icon, toast } from './ui';
 
@@ -80,14 +82,38 @@ export function offlineDialog(mode: Mode, onClose: () => void = () => {}) {
   const choosing = mode === 'prompt' || mode === 'setup';
   let st: Status | null = null;
   let choice: Choice = savedChoice() ?? 'all';
+  // With 'all': the pictograms in colour, in black and white or both (by default, those in use).
+  let styles: PictoStyle[] = chosenStyles();
   let running = false;
   const close = () => dlg.close();
 
   const sizeApp = h('span', { class: 'install-size' });
   const sizeAll = h('span', { class: 'install-size' });
+  const sizeStyle: Record<PictoStyle, HTMLElement> = { color: h('span', { class: 'install-size' }), bn: h('span', { class: 'install-size' }) };
+  const styleBox = (style: PictoStyle, title: string) => {
+    const input = h('input', { type: 'checkbox', name: 'install-style', value: style, checked: styles.includes(style) }) as HTMLInputElement;
+    input.addEventListener('change', () => {
+      styles = PICTO_STYLES.filter(s => (s === style ? input.checked : styles.includes(s)));
+      // Ticking one of them chooses the pictograms; unticking both leaves only the app.
+      choice = styles.length ? 'all' : 'app';
+      const radio = dlg.querySelector<HTMLInputElement>(`input[name="install-choice"][value="${choice}"]`);
+      if (radio) radio.checked = true;
+      showSizes(); void refreshSpace();
+    });
+    return h('label', { class: 'install-style' }, input, h('span', {}, title, ' ', sizeStyle[style]));
+  };
   const radio = (value: Choice, title: string, size: HTMLElement, hint: string) => {
     const input = h('input', { type: 'radio', name: 'install-choice', value, checked: choice === value }) as HTMLInputElement;
-    input.addEventListener('change', () => { choice = value; void refreshSpace(); });
+    input.addEventListener('change', () => {
+      choice = value;
+      // The pictograms with none of the two versions ticked: the one in use.
+      if (value === 'all' && !styles.length) {
+        styles = [pictoStyle()];
+        for (const box of dlg.querySelectorAll<HTMLInputElement>('input[name="install-style"]')) box.checked = styles.includes(box.value as PictoStyle);
+        showSizes();
+      }
+      void refreshSpace();
+    });
     return h('label', { class: 'install-option' }, input,
       h('span', {}, h('strong', {}, title), ' ', size, h('span', { class: 'hint' }, hint)));
   };
@@ -97,7 +123,10 @@ export function offlineDialog(mode: Mode, onClose: () => void = () => {}) {
         radio('app', T('Només l’app', 'Solo la app'), sizeApp,
           T('Cada pictograma es desa la primera vegada que surt: sense connexió només es veuen els que ja han sortit.', 'Cada pictograma se guarda la primera vez que sale: sin conexión solo se ven los que ya han salido.')),
         radio('all', T('L’app i tots els pictogrames d’ARASAAC', 'La app y todos los pictogramas de ARASAAC'), sizeAll,
-          T('Tots els pictogrames es veuen també sense connexió.', 'Todos los pictogramas se ven también sin conexión.')))
+          T('Tots els pictogrames es veuen també sense connexió.', 'Todos los pictogramas se ven también sin conexión.')),
+        h('div', { class: 'install-styles' },
+          styleBox('color', T('En color', 'En color')),
+          styleBox('bn', T('En blanc i negre', 'En blanco y negro'))))
     : null;
   if (!options) choice = choosing ? 'app' : choice;
   const sizeLine = h('p', {});
@@ -129,7 +158,7 @@ export function offlineDialog(mode: Mode, onClose: () => void = () => {}) {
 
   async function refreshSpace() {
     if (!st) return;
-    const need = choosing ? missingBytes(st, choice) : missingBytes(st, 'app');
+    const need = choosing ? missingBytes(st, choice, styles) : missingBytes(st, 'app');
     const free = await freeSpace();
     space.classList.remove('warn');
     if (free === null) { space.textContent = ''; return; }
@@ -142,12 +171,19 @@ export function offlineDialog(mode: Mode, onClose: () => void = () => {}) {
     }
   }
 
+  function showSizes() {
+    if (!st) return;
+    const pictos = (list: PictoStyle[]) => list.reduce((n, style) => n + st!.sizes.pictos[style], 0);
+    sizeAll.textContent = T('· {n} MB', '· {n} MB', { n: mb(st.sizes.app + pictos(styles.length ? styles : [pictoStyle()])) });
+    for (const style of PICTO_STYLES) sizeStyle[style].textContent = T('· {n} MB', '· {n} MB', { n: mb(st.sizes.pictos[style]) });
+  }
+
   void status().then(s => {
     st = s;
     sizeApp.textContent = T('· {n} MB', '· {n} MB', { n: mb(s.sizes.app) });
-    sizeAll.textContent = T('· {n} MB', '· {n} MB', { n: mb(s.sizes.app + s.sizes.pictos) });
+    showSizes();
     sizeLine.textContent = pictosChoiceSupported
-      ? T('L’app ocupa uns {app} MB. Si també vols tots els pictogrames d’ARASAAC sense connexió, són {pictos} MB més: ho podràs triar en obrir l’app instal·lada.', 'La app ocupa unos {app} MB. Si también quieres todos los pictogramas de ARASAAC sin conexión, son {pictos} MB más: podrás elegirlo al abrir la app instalada.', { app: mb(s.sizes.app), pictos: mb(s.sizes.pictos) })
+      ? T('L’app ocupa uns {app} MB. Si també vols tots els pictogrames d’ARASAAC sense connexió, són {pictos} MB més: ho podràs triar en obrir l’app instal·lada.', 'La app ocupa unos {app} MB. Si también quieres todos los pictogramas de ARASAAC sin conexión, son {pictos} MB más: podrás elegirlo al abrir la app instalada.', { app: mb(s.sizes.app), pictos: mb(s.sizes.pictos[pictoStyle()]) })
       : T('L’app ocupa uns {app} MB.', 'La app ocupa unos {app} MB.', { app: mb(s.sizes.app) });
     void refreshSpace();
   }).catch(() => {});
@@ -165,7 +201,7 @@ export function offlineDialog(mode: Mode, onClose: () => void = () => {}) {
       barLabel.textContent = T('{x} de {y} MB ({p} %)', '{x} de {y} MB ({p} %)', { x: mb(loaded), y: mb(total), p: total ? Math.floor(loaded / total * 100) : 0 });
     };
     try {
-      await prepare(choice, show, abort.signal);
+      await prepare(choice, show, abort.signal, styles);
       if (abort.signal.aborted) return;
       bar.value = bar.max;
       message.textContent = T('Fet! LECAA Docs ja funciona sense connexió en aquest dispositiu.', '¡Hecho! LECAA Docs ya funciona sin conexión en este dispositivo.');
@@ -202,6 +238,7 @@ export function offlineDialog(mode: Mode, onClose: () => void = () => {}) {
       return;
     }
     saveChoice(choice);
+    if (choice === 'all') saveStyles(styles);
     if (mode === 'prompt' && deferred) {
       const ev = deferred;
       deferred = null; // a prompt can only be shown once

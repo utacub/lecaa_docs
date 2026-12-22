@@ -7,6 +7,8 @@ import { STORAGE } from './storage-name';
 
 export type LetterMode = 'off' | 'name' | 'sound';
 export type PictoShow = 'always' | 'fade' | 'caret';
+// ARASAAC's pictograms in colour, or its black and white version (Marc, 22/12/2026).
+export type PictoStyle = 'color' | 'bn';
 export type SpellMode = 'name' | 'sound';
 export type RecordedVoice = string; // folder of recorded letter sounds (src/assets/sons)
 
@@ -46,6 +48,7 @@ export interface Settings {
     size: number;           // height of the pictogram, in times the height of the letters (em)
     show: PictoShow;        // always above the word, a few seconds, or only on the word of the caret
     fadeSeconds: number;    // 'fade': how long a pictogram stays after its word is finished
+    style: PictoStyle;      // in colour or in black and white
   };
   docFontSize: number;
   docFont: string;        // id from fonts.ts
@@ -73,7 +76,7 @@ export const DEFAULTS: Settings = {
   recordedVoice: 'anna',
   highlight: true,
   upperCase: false,
-  pictos: { enabled: true, contentOnly: true, size: 2, show: 'always', fadeSeconds: 3 },
+  pictos: { enabled: true, contentOnly: true, size: 2, show: 'always', fadeSeconds: 3, style: 'color' },
   docFontSize: 22,
   docFont: 'andika',
   protectSettings: false,
