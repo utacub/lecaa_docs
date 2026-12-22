@@ -2,7 +2,7 @@
 
 Processador de textos senzill amb funcions de text a veu i pictogrames ARASAAC per ajudar usuaris de CAA a aprendre a escriure, en català, castellà, euskera, gallec, anglès i francès. Comparteix paleta, tipografies (Manrope i Andika) i locucions de sons amb [LECAA](https://github.com/utacub/lecaa), i els idiomes, les veus i els avisos sobre les veus amb LECAA Tecla.
 
-Versió 0.6.0. L'app és gratuïta per a tothom. La planificació completa és a `planificacio.md` del projecte.
+Versió 0.7.0. L'app és gratuïta per a tothom. La planificació completa és a `planificacio.md` del projecte.
 
 ## Què fa
 

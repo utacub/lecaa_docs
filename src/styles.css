@@ -101,8 +101,14 @@ button { touch-action: manipulation; }
 }
 .brand { display: flex; align-items: center; gap: 14px; flex: none; }
 .brand .utac-logo { height: 38px; width: auto; display: block; }
-.brand .lecaa-docs-logo { display: block; height: 36px; }
+.brand .lecaa-docs-logo { display: block; height: var(--logo-h, 36px); }
 .brand .lecaa-docs-logo svg { height: 100%; width: auto; display: block; }
+/* The version, at the foot of the final «s» of Docs: the logo's text baseline is at 70.6% of its height. */
+.brand .lecaa-docs-mark { --logo-h: 36px; display: flex; align-items: flex-start; gap: 3px; }
+.brand .brand-version {
+  margin-top: calc(var(--logo-h) * 0.706 - 0.92em);
+  font-size: 12px; line-height: 1; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums;
+}
 .doc-title {
   flex: 1; min-width: 0; border: 1px solid transparent; border-radius: 8px; padding: 6px 10px;
   font-size: 17px; font-weight: 600; background: transparent;
@@ -143,6 +149,8 @@ button { touch-action: manipulation; }
   .save-state { display: none; }
   .brand { gap: 8px; }
   .brand .utac-logo, .brand .lecaa-docs-logo { height: 26px; }
+  .brand .lecaa-docs-mark { --logo-h: 26px; gap: 2px; }
+  .brand .brand-version { font-size: 10px; }
   .topbar .doc-title { flex-basis: 8rem; }
 }
 
